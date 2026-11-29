@@ -28,3 +28,12 @@ export function readNotificationsSettings(env: NodeJS.ProcessEnv) {
   const required = (key: string) => { const value = env[key]?.trim(); if (!value) throw new Error(`Falta ${key}`); return value }
   return { ca: required('GRPC_NOTIFICACIONES_TLS_CA_FILE'), cert: required('GRPC_NOTIFICACIONES_TLS_CERT_FILE'), key: required('GRPC_NOTIFICACIONES_TLS_KEY_FILE') }
 }
+
+// Opcional: sin estas tres variables el BFF arranca igual y las finanzas responden "no disponible".
+export function readTransactionsSettings(env: NodeJS.ProcessEnv) {
+  const keys = ['GRPC_TRANSACCIONES_TLS_CA_FILE', 'GRPC_TRANSACCIONES_TLS_CERT_FILE', 'GRPC_TRANSACCIONES_TLS_KEY_FILE']
+  const values = keys.map(key => env[key]?.trim() ?? '')
+  if (values.every(value => !value)) return null
+  if (values.some(value => !value)) throw new Error('Configura las tres variables GRPC_TRANSACCIONES_TLS_* o ninguna')
+  return { ca: values[0], cert: values[1], key: values[2] }
+}
