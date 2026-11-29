@@ -4,6 +4,7 @@ COPY package.json package-lock.json ./
 RUN npm ci --include=dev
 COPY tsconfig.json ./
 COPY src/ ./src/
+COPY contracts/ ./contracts/
 RUN npm run build
 
 FROM build AS test
@@ -19,5 +20,6 @@ ENV NODE_ENV=production
 COPY --from=production-dependencies /app/node_modules/ ./node_modules/
 COPY --from=build /app/dist/ ./dist/
 COPY proto/ ./proto/
+COPY contracts/ ./contracts/
 USER node
 CMD ["node", "dist/main.js"]

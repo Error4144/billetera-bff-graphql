@@ -13,9 +13,9 @@ export type Session = { userId: string; sessionId: string; expiresAt: Timestamp 
 type DynamicClient = Client & Record<string, Function>
 
 export function graphError(error: ServiceError): GraphQLError {
-  const codes: Record<number, string> = { [status.INVALID_ARGUMENT]: 'BAD_USER_INPUT', [status.ALREADY_EXISTS]: 'CONFLICT', [status.ABORTED]: 'CONFLICT', [status.UNAUTHENTICATED]: 'UNAUTHENTICATED', [status.PERMISSION_DENIED]: 'FORBIDDEN', [status.RESOURCE_EXHAUSTED]: 'RATE_LIMITED', [status.UNAVAILABLE]: 'SERVICE_UNAVAILABLE', [status.DEADLINE_EXCEEDED]: 'SERVICE_UNAVAILABLE' }
+  const codes: Record<number, string> = { [status.NOT_FOUND]: 'NOT_FOUND', [status.INVALID_ARGUMENT]: 'BAD_USER_INPUT', [status.ALREADY_EXISTS]: 'CONFLICT', [status.ABORTED]: 'CONFLICT', [status.UNAUTHENTICATED]: 'UNAUTHENTICATED', [status.PERMISSION_DENIED]: 'FORBIDDEN', [status.RESOURCE_EXHAUSTED]: 'RATE_LIMITED', [status.UNAVAILABLE]: 'SERVICE_UNAVAILABLE', [status.DEADLINE_EXCEEDED]: 'SERVICE_UNAVAILABLE' }
   const code = codes[error.code] ?? 'INTERNAL_SERVER_ERROR'
-  const messages: Record<string, string> = { BAD_USER_INPUT: 'Revisa los datos ingresados.', CONFLICT: 'El correo ya está registrado o los datos cambiaron. Vuelve a consultarlos.', UNAUTHENTICATED: 'Credenciales incorrectas o sesión vencida.', FORBIDDEN: 'Operación no autorizada.', RATE_LIMITED: 'Demasiados intentos. Intenta más tarde.', SERVICE_UNAVAILABLE: 'Usuarios no está disponible temporalmente.', INTERNAL_SERVER_ERROR: 'No se pudo completar la operación.' }
+  const messages: Record<string, string> = { NOT_FOUND: 'No se encontró la notificación.', BAD_USER_INPUT: 'Revisa los datos ingresados.', CONFLICT: 'El correo ya está registrado o los datos cambiaron. Vuelve a consultarlos.', UNAUTHENTICATED: 'Credenciales incorrectas o sesión vencida.', FORBIDDEN: 'Operación no autorizada.', RATE_LIMITED: 'Demasiados intentos. Intenta más tarde.', SERVICE_UNAVAILABLE: 'El servicio no está disponible temporalmente.', INTERNAL_SERVER_ERROR: 'No se pudo completar la operación.' }
   return new GraphQLError(messages[code], { extensions: { code } })
 }
 export function date(timestamp: Timestamp) { return new Date(Number(timestamp.seconds) * 1000 + Math.floor(timestamp.nanos / 1e6)).toISOString() }

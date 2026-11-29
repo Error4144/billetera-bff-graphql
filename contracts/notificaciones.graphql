@@ -1,0 +1,63 @@
+# Extensión cargada por auth.schema.ts y resuelta mediante NotificationsGateway.
+# Los campos de propietario nunca se reciben del navegador.
+enum NotificationType {
+  PRESUPUESTO_UMBRAL
+  VENCIMIENTO_PROXIMO
+  PAGO_VENCIDO
+}
+
+enum CommitmentNotificationType { COBRO PAGO }
+
+type NotificationBudgetReference {
+  budgetId: ID!
+  period: String!
+  warningPercentage: Int!
+}
+
+type NotificationCommitmentReference {
+  commitmentId: ID!
+  dueDate: String!
+  commitmentType: CommitmentNotificationType!
+}
+
+type Notification {
+  id: ID!
+  type: NotificationType!
+  createdAt: String!
+  readAt: String
+  budget: NotificationBudgetReference
+  commitment: NotificationCommitmentReference
+}
+
+type NotificationPage {
+  items: [Notification!]!
+  nextCursor: String
+}
+
+type NotificationRule {
+  type: NotificationType!
+  enabled: Boolean!
+  version: String!
+  updatedAt: String
+  warningPercentage: Int
+  daysAhead: Int
+}
+
+input UpdateNotificationRuleInput {
+  type: NotificationType!
+  enabled: Boolean!
+  expectedVersion: String!
+  warningPercentage: Int
+  daysAhead: Int
+}
+
+extend type Query {
+  notifications(pageSize: Int = 20, cursor: String, unreadOnly: Boolean = false): NotificationPage!
+  unreadNotificationCount: String!
+  notificationRules: [NotificationRule!]!
+}
+
+extend type Mutation {
+  markNotificationRead(id: ID!): Notification!
+  updateNotificationRule(input: UpdateNotificationRuleInput!): NotificationRule!
+}

@@ -1,12 +1,12 @@
-# Levantar frontend, BFF y Usuarios desde los repositorios
+# Levantar frontend, BFF, Usuarios y Notificaciones
 
-Guía de la entrega de identidad del 26 de noviembre de 2026. No requiere copiar
+Actualizada el 29 de noviembre de 2026. No requiere copiar
 la documentación ni las herramientas privadas del equipo donde se desarrolló.
 Las funciones financieras y el asistente real todavía no se integran.
 
 ## Clones y herramientas
 
-Los tres clones deben estar juntos y conservar estos nombres, porque el Compose
+Los cuatro clones deben estar juntos y conservar estos nombres, porque el Compose
 referencia sus directorios hermanos:
 
 ```text
@@ -14,12 +14,14 @@ workspace/
   billetera-ms-usuarios/
   billetera-bff-graphql/
   billetera-frontend/
+  billetera-ms-notificaciones/
 ```
 
-Los otros tres microservicios pueden estar presentes, pero no son necesarios para
+Los otros dos microservicios pueden estar presentes, pero no son necesarios para
 este flujo. Se necesita Docker con contenedores Linux, Go 1.27.4 para los comandos
 Go y Node >=22.12 para comprobaciones JavaScript. Los ejemplos están escritos para
-PowerShell. En este equipo el contexto Docker es desktop-linux: comprobarlo con
+PowerShell. Notificaciones necesita OpenSSL para generar sus certificados locales
+(sirve Git for Windows). En este equipo el contexto Docker es desktop-linux: comprobarlo con
 docker context ls y sustituir ese nombre si el equipo usa otro contexto.
 
 Los scripts de Usuarios usan Go en PATH o el Go portable de ../.tools si existe.
@@ -51,8 +53,9 @@ SESSION_IDLE_TIMEOUT=30m
 ```
 
 Las rutas TLS de .env.example también pueden conservarse. Compose las sustituye
-por sus rutas dentro de los contenedores. Kafka figura como configuración, pero
-no se levanta ni se utiliza todavía: solo se guarda la outbox.
+por sus rutas dentro de los contenedores. Kafka ya se levanta en la red interna
+y Usuarios publica su outbox; Notificaciones consume esos eventos con inbox y
+proyección de preferencias. La información financiera sigue pendiente.
 
 Si el volumen ya existe, conservar la configuración correspondiente. Cambiar
 POSTGRES_PASSWORD en .env no cambia automáticamente la contraseña del rol ya
@@ -63,7 +66,7 @@ docker --context desktop-linux compose -f compose.dev.yaml up -d --wait postgres
 ./scripts/dev.ps1 -Action migrate
 ```
 
-Las dos migraciones crean las tablas y su historial. Repetir migrate verifica
+Las tres migraciones crean tablas, historial e índice de despacho. Repetir migrate verifica
 checksum y no vuelve a aplicar una versión exitosa. Antes de apuntar a otra base
 existente, inspeccionarla; los comandos no deben ejecutarse contra bases ajenas.
 
@@ -81,13 +84,32 @@ CA. Para renovar, conservar el directorio anterior fuera de Git y generar un
 nuevo conjunto, coordinando el reemplazo entre servidor y clientes. Los
 certificados y .env se crean en cada equipo; no se incluyen en commits.
 
+Antes del arranque conjunto, generar también los certificados independientes de
+Notificaciones, solo si no existe su directorio .local-certs. Desde Usuarios:
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File ../billetera-ms-notificaciones/scripts/dev-certs.ps1
+```
+
+El BFF monta un juego de certificados distinto para cada servicio. No mezclar sus
+CAs ni cambiar los certificados de Usuarios. La base propia de Notificaciones se
+crea en otro volumen y sus migraciones Flyway se aplican al arrancar. Este Compose
+usa POSTGRES_PASSWORD también para el rol local de Notificaciones, en una base y
+contenedor separados; no implica acceso cruzado entre servicios.
+
+Si Maven en Docker falla por inspección HTTPS de la red, construir previamente
+la imagen Notificaciones con la CA pública de build como indica su
+[guía](../../billetera-ms-notificaciones/docs/ENTREGA_EQUIPO.md), y usar --no-build
+para ese servicio. No desactivar TLS ni guardar esa CA como clave del servicio.
+
 ```powershell
 docker --context desktop-linux compose -f compose.dev.yaml up -d --build --wait
 docker --context desktop-linux compose -f compose.dev.yaml ps
 ```
 
 Abrir **http://127.0.0.1:8080**. La interfaz permite crear una cuenta propia; no
-hay credenciales precargadas. Los cuatro servicios deben estar healthy:
+hay credenciales precargadas. Frontend, BFF, Usuarios y las dos bases deben estar
+healthy; Notificaciones debe permanecer running y responder sus operaciones:
 
 | Servicio | Acceso |
 | --- | --- |
@@ -95,6 +117,10 @@ hay credenciales precargadas. Los cuatro servicios deben estar healthy:
 | bff | HTTP 3000 solo dentro de Docker. |
 | ms-usuarios | gRPC TLS mutuo en 127.0.0.1:50051 y red interna. |
 | postgres | 127.0.0.1:55431 y puerto 5432 dentro de Docker. |
+| ms-notificaciones | gRPC mTLS en ms-notificaciones:50053, solo red interna. |
+| postgres-notificaciones | PostgreSQL propio, solo red interna. |
+| kafka | kafka:9092 interno, volumen persistente; sin puerto publicado al host. |
+| kafka-init | Crea el tópico de Usuarios con tres particiones y termina con código 0. |
 
 El navegador conserva una cookie HttpOnly/SameSite=Lax. La excepción sin Secure es
 solo para HTTP local. BFF_PUBLIC_ORIGIN debe coincidir exactamente con el origen
@@ -159,9 +185,71 @@ escritorio/móvil y revocación. Sus capturas se guardan en workspace/test-artif
 
 Usuarios es dueño del .proto de proto/billetera/usuarios/v1/usuarios.proto. El BFF
 incluye una copia idéntica para construir independientemente. Cambiar ambos al
-versionarlo y regenerar Go. El esquema GraphQL actual vive en src/auth.schema.ts.
+versionarlo y regenerar Go. El esquema GraphQL actual combina src/auth.schema.ts
+y contracts/notificaciones.graphql, cargado al arrancar. Notificaciones es dueño
+de su .proto; el BFF mantiene una copia idéntica.
 
-Consentimiento IA, publicación Kafka de outbox, lectores internos de otros
+## Probar Notificaciones con ejemplos
+
+Las cuentas nuevas tienen bandeja vacía y tres reglas activas por defecto. No se
+insertan avisos automáticamente. Para mostrar datos sin Transacciones, crear una
+cuenta de prueba y obtener su UUID en la respuesta GraphQL de login/registro o
+viewer. Desde Notificaciones:
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts/seed-examples.ps1 -UserId <UUID-de-la-cuenta-de-prueba>
+```
+
+El script usa el Compose conjunto de Usuarios, copia ambos JSON a target, adapta
+únicamente el propietario y los importa con reloj fijo del ejemplo. Son avisos
+históricos de demostración del 28 de noviembre, no datos financieros en vivo.
+Repetir el comando no duplica los avisos de la misma cuenta con esas reglas.
+Si cambiaron las reglas, los candidatos pueden variar o no insertarse. Nunca
+ejecutarlo contra cuentas o bases de producción.
+
+En el navegador: Actualizar notificaciones, filtrar Solo no leídas, marcar como
+leída y editar las tres reglas. Las reglas modificadas se conservan al recargar;
+no cambian referencias históricas ni generan movimientos financieros.
+
+Desde BFF, con Edge/Playwright configurado como arriba:
+
+```powershell
+node scripts/integration/test-notifications.mjs
+```
+
+Comprueba HTTP y navegador escritorio/móvil, cinco operaciones, paginación,
+primera lectura, regla/default/no-op/conflicto, sesión revocada, cabecera de
+identidad falsa y cambio entre dos cuentas sin mezclar datos. Crea cuentas propias,
+carga ejemplos y elimina solo sus avisos/reglas/usuarios al terminar. Las capturas
+quedan en workspace/test-artifacts/notifications. No prueba Kafka ni Transacciones.
+
+Consentimiento IA, contrato/consumo de observaciones financieras, lectores internos de otros
 servicios y módulos financieros siguen pendientes. Las funciones futuras están
 separadas en las guías de entrega de cada repositorio. Consultar también el
 [aviso de dependencia del BFF](DEPENDENCIAS.md).
+
+El [publicador de Usuarios](../../billetera-ms-usuarios/docs/PUBLICACION_KAFKA.md)
+ya está implementado. Para comprobar el worker del servidor, desde BFF:
+
+```powershell
+node scripts/integration/test-users-kafka.mjs
+```
+
+Registra una cuenta temporal por GraphQL, modifica preferencias, espera las dos
+confirmaciones de la outbox y lee los eventos reales mediante un consumidor de
+verificación separado. Limpia solo su cuenta; los eventos ya publicados permanecen
+en Kafka como hechos históricos sin correo, nombre ni credenciales. No actualiza
+offsets de los futuros grupos de Notificaciones o Transacciones.
+
+El consumidor de Usuarios en Notificaciones ya está activo. Desde BFF:
+
+```powershell
+node scripts/integration/test-users-notifications-events.mjs
+```
+
+Comprueba registro/defaults y máxima versión de preferencias por el recorrido
+GraphQL → Usuarios → outbox → Kafka → Notificaciones. Para su cuenta temporal
+publica reenvíos, versiones atrasadas y un mensaje inválido, y comprueba que las
+reglas personalizadas se conserven y la partición continúe. Limpia solo sus filas;
+los hechos ya publicados permanecen en Kafka. Ver
+[consumo y pruebas aisladas](../../billetera-ms-notificaciones/docs/CONSUMO_USUARIOS.md).

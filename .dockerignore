@@ -8,6 +8,8 @@
 !proto/**
 !tests/
 !tests/**
+!contracts/
+!contracts/**
 **/.env
 **/.env.*
 **/*.key

@@ -1,12 +1,13 @@
 ﻿import 'reflect-metadata'
 import { NestFactory } from '@nestjs/core'
 import { AppModule } from './app.module'
-import { readAuthSettings, readBffSettings } from './settings'
+import { readAuthSettings, readBffSettings, readNotificationsSettings } from './settings'
 import type { HttpRequest, HttpResponse } from './auth.schema'
 
 async function main() {
   const settings = readBffSettings(process.env)
   const auth = readAuthSettings(process.env)
+  readNotificationsSettings(process.env)
   if (process.argv.includes('--check-config')) { console.log('Configuración del BFF válida'); return }
   const app = await NestFactory.create(AppModule, { logger: ['error', 'warn'] })
   app.enableShutdownHooks()

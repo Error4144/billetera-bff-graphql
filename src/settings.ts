@@ -23,3 +23,8 @@ export function readAuthSettings(env: NodeJS.ProcessEnv) {
   return { origin: origin.origin, secure, cookieName: secure ? '__Host-billetera_session' : 'billetera_session',
     ca: required('GRPC_USUARIOS_TLS_CA_FILE'), cert: required('GRPC_USUARIOS_TLS_CERT_FILE'), key: required('GRPC_USUARIOS_TLS_KEY_FILE') }
 }
+
+export function readNotificationsSettings(env: NodeJS.ProcessEnv) {
+  const required = (key: string) => { const value = env[key]?.trim(); if (!value) throw new Error(`Falta ${key}`); return value }
+  return { ca: required('GRPC_NOTIFICACIONES_TLS_CA_FILE'), cert: required('GRPC_NOTIFICACIONES_TLS_CERT_FILE'), key: required('GRPC_NOTIFICACIONES_TLS_KEY_FILE') }
+}
