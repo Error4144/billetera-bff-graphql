@@ -1,0 +1,161 @@
+# Extensión cargada por auth.schema.ts y resuelta mediante TransactionsGateway (ms-transacciones, 13-B).
+# El propietario sale de ValidateSession; nunca se recibe del navegador.
+# Montos y versiones viajan como cadenas decimales exactas. Los valores de texto
+# (tipos, estados) usan el vocabulario del frontend: gasto, ingreso, efectivo, activa, en-progreso...
+
+type FinanceCategory {
+  id: ID!
+  name: String!
+  type: String!
+  icon: String!
+  color: String!
+  description: String!
+  status: String!
+  builtIn: Boolean!
+  inUse: Boolean!
+  createdAt: String
+  version: String!
+}
+
+type FinanceAccount {
+  id: ID!
+  name: String!
+  type: String!
+  icon: String!
+  color: String!
+  description: String!
+  initialBalance: String!
+  currency: String!
+  openedOn: String!
+  createdAt: String
+  status: String!
+  version: String!
+}
+
+type FinanceMovement {
+  id: ID!
+  type: String!
+  accountId: ID!
+  amount: String!
+  date: String!
+  description: String!
+  categoryId: ID
+  destinationId: ID
+  classification: String
+  commitmentId: ID
+  version: String!
+}
+
+type FinanceAdjustment {
+  id: ID!
+  accountId: ID!
+  date: String!
+  reason: String!
+  previousBalance: String!
+  actualBalance: String!
+  difference: String!
+}
+
+type FinanceBudget {
+  id: ID!
+  categoryId: ID!
+  period: String!
+  limit: String!
+  warningThreshold: Int!
+  description: String!
+  version: String!
+}
+
+type FinanceCommitment {
+  id: ID!
+  type: String!
+  name: String!
+  amount: String!
+  accountId: ID!
+  categoryId: ID!
+  dueDate: String!
+  originalDueDate: String
+  notes: String!
+  status: String!
+  createdAt: String
+  effectiveDate: String
+  confirmedAt: String
+  movementId: ID
+  cancelledAt: String
+  version: String!
+}
+
+type FinanceSavingsGoal {
+  id: ID!
+  name: String!
+  description: String!
+  target: String!
+  targetDate: String!
+  monthlyPlan: String
+  template: String!
+  icon: String!
+  color: String!
+  status: String!
+  createdOn: String!
+  createdAt: String
+  reachedOn: String
+  closedOn: String
+  version: String!
+}
+
+type FinanceReservation {
+  id: ID!
+  goalId: ID!
+  accountId: ID!
+  type: String!
+  date: String!
+  amount: String!
+  description: String!
+  recordedAt: String
+}
+
+type FinancialRecords {
+  categories: [FinanceCategory!]!
+  accounts: [FinanceAccount!]!
+  movements: [FinanceMovement!]!
+  adjustments: [FinanceAdjustment!]!
+  budgets: [FinanceBudget!]!
+  commitments: [FinanceCommitment!]!
+  savingsGoals: [FinanceSavingsGoal!]!
+  reservations: [FinanceReservation!]!
+}
+
+input FinanceCategoryInput { name: String!, type: String!, icon: String!, color: String!, description: String! }
+input FinanceAccountInput { name: String!, type: String!, icon: String!, color: String!, description: String!, initialBalance: String! }
+input FinanceMovementInput { type: String!, accountId: ID!, amount: String!, date: String!, description: String!, categoryId: ID, destinationId: ID, classification: String }
+input FinanceAdjustmentInput { accountId: ID!, date: String!, actualBalance: String!, previousBalance: String!, reason: String! }
+input FinanceBudgetInput { categoryId: ID!, period: String!, limit: String!, warningThreshold: Int!, description: String! }
+input FinanceCommitmentInput { type: String!, name: String!, amount: String!, accountId: ID!, categoryId: ID!, dueDate: String!, notes: String! }
+input FinanceSavingsGoalInput { name: String!, description: String!, target: String!, targetDate: String!, monthlyPlan: String, template: String!, icon: String!, color: String! }
+input FinanceReservationInput { goalId: ID!, accountId: ID!, date: String!, amount: String!, description: String! }
+
+extend type Query {
+  financialRecords: FinancialRecords!
+}
+
+# Cada mutación devuelve true; el frontend vuelve a leer financialRecords.
+extend type Mutation {
+  saveCategory(input: FinanceCategoryInput!, id: ID, expectedVersion: String): Boolean!
+  changeCategory(id: ID!, action: String!, expectedVersion: String!): Boolean!
+  saveMovement(input: FinanceMovementInput!, id: ID, expectedVersion: String, idempotencyKey: ID): Boolean!
+  removeMovement(id: ID!, expectedVersion: String!): Boolean!
+  classifyExpenses(ids: [ID!]!, classification: String!): Boolean!
+  saveAccount(input: FinanceAccountInput!, id: ID, expectedVersion: String): Boolean!
+  setAccountStatus(id: ID!, status: String!, expectedVersion: String!): Boolean!
+  removeAccount(id: ID!, expectedVersion: String!): Boolean!
+  adjustAccount(input: FinanceAdjustmentInput!, idempotencyKey: ID): Boolean!
+  saveBudget(input: FinanceBudgetInput!, id: ID, expectedVersion: String): Boolean!
+  removeBudget(id: ID!, expectedVersion: String!): Boolean!
+  duplicateBudgets(ids: [ID!]!, period: String!, idempotencyKey: ID): Boolean!
+  saveCommitment(input: FinanceCommitmentInput!, id: ID, expectedVersion: String): Boolean!
+  confirmCommitment(id: ID!, effectiveDate: String!, expectedVersion: String!, idempotencyKey: ID): Boolean!
+  cancelCommitment(id: ID!, expectedVersion: String!): Boolean!
+  saveSavingsGoal(input: FinanceSavingsGoalInput!, id: ID, expectedVersion: String, initialAccountId: ID, initialAmount: String, idempotencyKey: ID): Boolean!
+  recordReservation(type: String!, input: FinanceReservationInput!, idempotencyKey: ID): Boolean!
+  changeSavingsGoalStatus(id: ID!, action: String!, expectedVersion: String!): Boolean!
+}

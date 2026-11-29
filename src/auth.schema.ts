@@ -4,6 +4,8 @@ import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import type { NotificationsGateway } from './notifications.gateway'
 import { createNotificationResolvers } from './notifications.schema'
+import type { TransactionsGateway } from './transactions.gateway'
+import { createFinanceResolvers } from './finance.schema'
 
 export interface HttpRequest { method: string; headers: Record<string, string | string[] | undefined>; ip?: string }
 export interface HttpResponse { setHeader(name: string, value: string): void; status(code: number): HttpResponse; json(body: object): void }
@@ -21,7 +23,7 @@ export const typeDefs = `
     updateUserProfile(displayName: String!, expectedVersion: String!): UserProfile!
     updateUserPreferences(currency: String!, timeZone: String!, microExpenseMaximumAmount: String!, microExpenseMinimumCount: Int!, expectedVersion: String!): UserPreferences!
   }
-` + readFileSync(resolve('contracts/notificaciones.graphql'), 'utf8')
+` + readFileSync(resolve('contracts/notificaciones.graphql'), 'utf8') + readFileSync(resolve('contracts/finanzas.graphql'), 'utf8')
 export function cookieToken(header: string | undefined, name: string): string | undefined {
   const entries = (header ?? '').split(';').map(item => item.trim()).filter(item => item.startsWith(name + '='))
   if (entries.length !== 1) return undefined
@@ -35,7 +37,7 @@ export function decimal(value: string) {
 const profile = (p: Profile) => ({ ...p, createdAt: date(p.createdAt), updatedAt: date(p.updatedAt) })
 const preferences = (p: Preferences) => ({ ...p, updatedAt: date(p.updatedAt) })
 
-export function createResolvers(users: UsersGateway, notifications?: NotificationsGateway) {
+export function createResolvers(users: UsersGateway, notifications?: NotificationsGateway, transactions?: TransactionsGateway) {
   function cookie(ctx: Context, token: string, expires?: string) {
     ctx.res.setHeader('Set-Cookie', `${users.auth.cookieName}=${token}; Path=/; HttpOnly; SameSite=Lax${users.auth.secure ? '; Secure' : ''}; ${expires ? 'Expires=' + new Date(expires).toUTCString() : 'Max-Age=0'}`)
     ctx.res.setHeader('Cache-Control', 'no-store')
@@ -52,6 +54,7 @@ export function createResolvers(users: UsersGateway, notifications?: Notificatio
   }
   async function authorized(ctx: Context) { return (await identity(ctx)).value }
   const notificationResolvers = notifications ? createNotificationResolvers(notifications, async ctx => (await identity(ctx)).session.userId) : undefined
+  const financeResolvers = transactions ? createFinanceResolvers(transactions, async ctx => (await identity(ctx)).session.userId) : undefined
   async function optional<T>(ctx: Context, method: string, map: (value: T) => unknown) {
     if (!token(ctx)) return null
     try { const value = await authorized(ctx); return map(await users.call<T>(method, {}, value)) }
@@ -60,11 +63,13 @@ export function createResolvers(users: UsersGateway, notifications?: Notificatio
   return {
     Query: {
       ...notificationResolvers?.Query,
+      ...financeResolvers?.Query,
       viewer: (_: unknown, __: unknown, ctx: Context) => optional<Profile>(ctx, 'getProfile', profile),
       userPreferences: (_: unknown, __: unknown, ctx: Context) => optional<Preferences>(ctx, 'getPreferences', preferences),
     },
     Mutation: {
       ...notificationResolvers?.Mutation,
+      ...financeResolvers?.Mutation,
       registerUser: async (_: unknown, args: object) => {
         const result = await users.call<{ profile: Profile; preferences: Preferences }>('registerUser', args)
         return { profile: profile(result.profile), preferences: preferences(result.preferences) }
