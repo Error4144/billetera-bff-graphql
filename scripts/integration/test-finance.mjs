@@ -42,7 +42,7 @@ const records = `query { financialRecords {
   reservations { id type amount }
 } }`
 const saveAccount = 'mutation($input:FinanceAccountInput!){saveAccount(input:$input)}'
-const saveMovement = 'mutation($input:FinanceMovementInput!){saveMovement(input:$input)}'
+const saveMovement = 'mutation($input:FinanceMovementInput!,$key:ID!){saveMovement(input:$input,idempotencyKey:$key)}'
 
 async function user(name) {
   const client = new Client()
@@ -66,11 +66,11 @@ state = (await a.data(records)).financialRecords
 const [main, cash] = [state.accounts.find(item => item.name === 'Corriente'), state.accounts.find(item => item.name === 'Efectivo')]
 console.log('2) Dos cuentas creadas')
 
-await a.data(saveMovement, { input: { type: 'gasto', accountId: main.id, amount: '15000', date: today, description: 'Supermercado', categoryId: expense, classification: 'necesario' } })
-const tooMuch = await a.error(saveMovement, { input: { type: 'transferencia', accountId: main.id, destinationId: cash.id, amount: '200000', date: today, description: '' } })
+await a.data(saveMovement, { key: randomUUID(), input: { type: 'gasto', accountId: main.id, amount: '15000', date: today, description: 'Supermercado', categoryId: expense, classification: 'necesario' } })
+const tooMuch = await a.error(saveMovement, { key: randomUUID(), input: { type: 'transferencia', accountId: main.id, destinationId: cash.id, amount: '200000', date: today, description: '' } })
 assert.equal(tooMuch.extensions.code, 'BAD_USER_INPUT')
 assert.match(tooMuch.message, /insuficiente/)
-await a.data(saveMovement, { input: { type: 'transferencia', accountId: main.id, destinationId: cash.id, amount: '5000', date: today, description: '' } })
+await a.data(saveMovement, { key: randomUUID(), input: { type: 'transferencia', accountId: main.id, destinationId: cash.id, amount: '5000', date: today, description: '' } })
 console.log(`3) Gasto y transferencia registrados; transferencia excesiva rechazada: "${tooMuch.message}"`)
 
 await a.data('mutation($input:FinanceBudgetInput!){saveBudget(input:$input)}', { input: { categoryId: expense, period: today.slice(0, 7), limit: '20000', warningThreshold: 80, description: '' } })
@@ -85,7 +85,7 @@ await a.data('mutation($input:FinanceSavingsGoalInput!,$acc:ID,$amt:String){save
 state = (await a.data(records)).financialRecords
 await a.data('mutation($input:FinanceReservationInput!){recordReservation(type:"liberacion",input:$input)}',
   { input: { goalId: state.savingsGoals[0].id, accountId: main.id, date: today, amount: '2000', description: '' } })
-const spendReserved = await a.error(saveMovement, { input: { type: 'transferencia', accountId: main.id, destinationId: cash.id, amount: '75000', date: today, description: '' } })
+const spendReserved = await a.error(saveMovement, { key: randomUUID(), input: { type: 'transferencia', accountId: main.id, destinationId: cash.id, amount: '75000', date: today, description: '' } })
 assert.match(spendReserved.message, /reservados/)
 console.log('5) Meta de ahorro con aporte y liberación; el dinero reservado está protegido')
 

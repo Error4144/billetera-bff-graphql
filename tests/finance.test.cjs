@@ -57,10 +57,13 @@ test('pages are followed until the last one', async () => {
 
 test('mutations translate inputs, require versions for edits and add idempotency keys to creations', async () => {
   const { calls, context, resolvers } = setup()
-  await resolvers.Mutation.saveMovement(null, { input: { type: 'transferencia', accountId: 'a1', destinationId: 'a2', amount: '10', date: '2026-11-02', description: 'x' } }, context)
+  const stableKey = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'
+  await resolvers.Mutation.saveMovement(null, { idempotencyKey: stableKey, input: { type: 'transferencia', accountId: 'a1', destinationId: 'a2', amount: '10', date: '2026-11-02', description: 'x' } }, context)
   assert.equal(calls[0].method, 'CreateMovement')
   assert.equal(calls[0].request.type, 'MOVEMENT_TYPE_TRANSFER')
   assert.match(calls[0].request.idempotencyKey, /^[0-9a-f-]{36}$/)
+  assert.equal(calls[0].request.idempotencyKey, stableKey)
+  assert.equal(calls[0].user, owner)
   await resolvers.Mutation.changeCategory(null, { id: 'c1', action: 'archive', expectedVersion: '3' }, context)
   assert.deepEqual(calls[1], { method: 'ChangeCategoryStatus', request: { id: 'c1', expectedVersion: '3', status: 'RECORD_STATUS_ARCHIVED' }, user: owner })
   await resolvers.Mutation.recordReservation(null, { type: 'liberacion', input: { goalId: 'g', accountId: 'a', date: '2026-11-02', amount: '5', description: '' } }, context)
@@ -70,6 +73,27 @@ test('mutations translate inputs, require versions for edits and add idempotency
   await assert.rejects(() => resolvers.Mutation.setAccountStatus(null, { id: 'a', status: 'borrada', expectedVersion: '1' }, context),
     error => error.extensions.code === 'BAD_USER_INPUT')
   assert.equal(calls.length, 3)
+})
+
+test('movement creations require a stable key; edits remain compatible', async () => {
+  const {calls,context,resolvers}=setup()
+  const input={type:'ingreso',accountId:'a1',amount:'1',date:'2026-11-02',description:'',categoryId:'c1'}
+  for(const idempotencyKey of [undefined,'','invalid']) {
+    await assert.rejects(()=>resolvers.Mutation.saveMovement(null,{input,idempotencyKey},context),e=>e.extensions.code==='BAD_USER_INPUT')
+  }
+  assert.equal(calls.length,0)
+  await resolvers.Mutation.saveMovement(null,{input,id:'m1',expectedVersion:'2'},context)
+  assert.equal(calls[0].method,'UpdateMovement')
+  assert.equal(calls[0].request.expectedVersion,'2')
+})
+
+test('idempotency conflicts have stable explicit codes; outages stay unavailable',()=>{
+  for(const code of ['IDEMPOTENCY_CONFLICT','IDEMPOTENCY_LEGACY_KEY']) {
+    const error=financeError({code:status.ALREADY_EXISTS,details:code+': Revisa la operación original.'})
+    assert.equal(error.extensions.code,code)
+    assert.equal(error.message,'Revisa la operación original.')
+  }
+  assert.equal(financeError({code:status.DEADLINE_EXCEEDED,details:'timeout'}).extensions.code,'SERVICE_UNAVAILABLE')
 })
 
 test('expired session blocks finance before any downstream call', async () => {

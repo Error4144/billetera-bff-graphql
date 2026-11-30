@@ -23,6 +23,10 @@ const hidden: Record<number, [string, string]> = {
 }
 
 export function financeError(error: ServiceError): GraphQLError {
+  if (error.code === status.ALREADY_EXISTS && typeof error.details === 'string' && error.details.length <= 300 && /^IDEMPOTENCY_(CONFLICT|LEGACY_KEY): /.test(error.details)) {
+    const [code, message] = error.details.split(': ', 2)
+    return new GraphQLError(message, { extensions: { code } })
+  }
   const code = visible[error.code]
   if (code && typeof error.details === 'string' && error.details.length > 0 && error.details.length <= 300) {
     return new GraphQLError(error.details, { extensions: { code } })

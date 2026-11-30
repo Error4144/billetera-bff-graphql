@@ -1,0 +1,38 @@
+Etapa 13C.4A — Contrato GraphQL de idempotencia financiera
+
+Base: 9f5a94b. Rama: feat/13c4a-idempotencia. Checkout main sin modificaciones nuevas.
+
+saveMovement(input, idempotencyKey) para ALTAS exige un UUID válido enviado por
+el consumidor. Se conserva y propaga exactamente, junto a la identidad obtenida
+de la sesión; x-user-id del navegador no determina el dueño financiero.
+Antes el BFF generaba una clave si faltaba, impidiendo una recuperación segura
+entre solicitudes de un consumidor que no conservara la clave.
+
+El argumento sigue siendo opcional en SDL para compatibilidad con EDICIONES:
+saveMovement(input,id,expectedVersion) no requiere clave y conserva versiones.
+No se modificó protobuf. Las altas sin clave ahora devuelven BAD_USER_INPUT.
+Los consumidores de altas deben actualizarse: generar un UUID por intención,
+conservarlo con el mismo contenido durante reintentos y no sustituirlo al fallar.
+El script scripts/integration/test-finance.mjs fue adaptado al requisito explícito.
+
+Códigos estables:
+- IDEMPOTENCY_CONFLICT: clave asociada a otro contenido u operación; no éxito.
+- IDEMPOTENCY_LEGACY_KEY: clave histórica sin huella comprobable. Revisar el
+  movimiento original; no reenviar automáticamente usando una clave nueva.
+- BAD_USER_INPUT / FAILED_PRECONDITION: validación o versión/estado de negocio.
+- UNAUTHENTICATED / FORBIDDEN: autenticación/autorización.
+- SERVICE_UNAVAILABLE / INTERNAL_SERVER_ERROR: una escritura podría haberse
+  confirmado antes del error. El consumidor debe tratar su resultado como incierto.
+
+El gateway transforma ALREADY_EXISTS con un prefijo acotado del servicio en los
+dos códigos de idempotencia. Los demás errores conservan su traducción y ocultación
+de detalles internos. GraphQL conserva el resultado booleano existente; la respuesta
+original completa se guarda y recupera dentro de Transacciones.
+
+Pruebas: propagación exacta de clave, identidad autenticada frente a cabecera falsa,
+ausencia/clave inválida, edición compatible, conflictos históricos y semánticos,
+indisponibilidad, más toda la suite existente y el flujo financiero integrado.
+Evidencias de navegador/GraphQL/PostgreSQL en ../../evidence y harness en ../../scripts.
+
+Desplegar frontend y BFF juntos. No incorpora lógica financiera duplicada ni nuevos
+contratos de MCP, Gemini o Kubernetes. Otras mutaciones conservan su comportamiento.
