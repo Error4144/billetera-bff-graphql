@@ -49,16 +49,42 @@ const text = (value: string) => value || null
 
 type Raw = Record<string, any>
 
-async function all<T>(fetch: (pageToken: string) => Promise<{ items: T[]; next: string }>) {
-  const items: T[] = []
+const pageSize = 100
+const maxPages = 50
+const snapshotIncomplete = () => new GraphQLError('El historial cambió o quedó incompleto durante la consulta. Vuelve a cargarlo.', {
+  extensions: { code: 'FINANCIAL_RECORDS_INCOMPLETE' },
+})
+
+async function all(fetch: (pageToken: string) => Promise<{ items: Raw[]; next?: string; total: number }>) {
+  const items: Raw[] = []
+  const ids = new Set<string>()
+  const tokens = new Set<string>()
+  let total: number | undefined
   let token = ''
-  for (let page = 0; page < 50; page++) {
+  for (let page = 0; page < maxPages; page++) {
     const result = await fetch(token)
+    if (!Number.isSafeInteger(result.total) || result.total < 0 || (total !== undefined && total !== result.total)) {
+      throw snapshotIncomplete()
+    }
+    total = result.total
+    if (total > pageSize * maxPages) break
+    for (const item of result.items) {
+      if (typeof item.id !== 'string' || ids.has(item.id)) throw snapshotIncomplete()
+      ids.add(item.id)
+    }
     items.push(...result.items)
-    if (!result.next) return items
+    if (items.length > total) throw snapshotIncomplete()
+    if (!result.next) {
+      if (items.length !== total) throw snapshotIncomplete()
+      return items
+    }
+    if (!result.items.length || items.length === total || tokens.has(result.next)) throw snapshotIncomplete()
+    tokens.add(result.next)
     token = result.next
   }
-  return items
+  throw new GraphQLError('El historial excede el límite de la consulta completa. No se calcularon saldos parciales.', {
+    extensions: { code: 'FINANCIAL_RECORDS_LIMIT' },
+  })
 }
 
 export function createFinanceResolvers(gateway: TransactionsGateway, owner: (ctx: Context) => Promise<string>) {
@@ -71,16 +97,19 @@ export function createFinanceResolvers(gateway: TransactionsGateway, owner: (ctx
       financialRecords: async (_: unknown, __: unknown, ctx: Context) => {
         const user = await owner(ctx)
         const call = <T>(method: string, request: object) => gateway.call<T>(method, request, user)
-        const page = (token: string) => ({ pageSize: 100, pageToken: token })
+        const list = (method: string, field: string) => all(async pageToken => {
+          const result = await call<Raw>(method, { page: { pageSize, pageToken } })
+          return { items: result[field] ?? [], next: result.nextPageToken, total: result.total }
+        })
         const [categories, accounts, movements, adjustments, budgets, commitments, goals, reservations] = await Promise.all([
           call<Raw>('ListCategories', {}).then(r => (r.categories ?? []) as Raw[]),
-          all(token => call<Raw>('ListAccounts', { page: page(token) }).then(r => ({ items: (r.accounts ?? []) as Raw[], next: r.nextPageToken }))),
-          all(token => call<Raw>('ListMovements', { page: page(token) }).then(r => ({ items: (r.movements ?? []) as Raw[], next: r.nextPageToken }))),
-          all(token => call<Raw>('ListAccountAdjustments', { page: page(token) }).then(r => ({ items: (r.adjustments ?? []) as Raw[], next: r.nextPageToken }))),
+          list('ListAccounts', 'accounts'),
+          list('ListMovements', 'movements'),
+          list('ListAccountAdjustments', 'adjustments'),
           call<Raw>('ListBudgets', {}).then(r => (r.budgets ?? []) as Raw[]),
-          all(token => call<Raw>('ListCommitments', { page: page(token) }).then(r => ({ items: (r.commitments ?? []) as Raw[], next: r.nextPageToken }))),
+          list('ListCommitments', 'commitments'),
           call<Raw>('ListSavingsGoals', {}).then(r => (r.goals ?? []) as Raw[]),
-          all(token => call<Raw>('ListSavingsOperations', { page: page(token) }).then(r => ({ items: (r.operations ?? []) as Raw[], next: r.nextPageToken }))),
+          list('ListSavingsOperations', 'operations'),
         ])
         return {
           categories: categories.map(c => ({ id: c.id, name: c.name, type: categoryType.toFront(c.type), icon: c.icon, color: c.color, description: c.description,

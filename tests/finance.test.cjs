@@ -11,7 +11,7 @@ const stamp = { seconds: '1795878000', nanos: 0 }
 function setup(responses = {}, authenticate) {
   const calls = []
   const users = { auth: { cookieName: 'billetera_session', secure: false }, call: authenticate ?? (async () => ({ userId: owner, expiresAt: stamp })) }
-  const transactions = { async call(method, request, user) { calls.push({ method, request, user }); return responses[method] ?? {} } }
+  const transactions = { async call(method, request, user) { calls.push({ method, request, user }); return { total: 0, ...responses[method] } } }
   const context = { req: { headers: { cookie: 'billetera_session=' + 'A'.repeat(43), 'x-user-id': 'attacker' } }, res: { setHeader() {} } }
   return { calls, context, resolvers: createResolvers(users, undefined, transactions) }
 }
@@ -25,8 +25,8 @@ test('schema exposes financial records and mutations without owner arguments', (
 
 test('owner comes from ValidateSession and values are translated to the frontend vocabulary', async () => {
   const { calls, context, resolvers } = setup({
-    ListAccounts: { accounts: [{ id: 'a1', name: 'Caja', type: 'ACCOUNT_TYPE_CASH', icon: 'efectivo', color: '#112233', description: '', initialBalance: '9007199254740993', currency: 'CLP', openedOn: '2026-11-01', createdAt: stamp, status: 'RECORD_STATUS_ACTIVE', version: '2' }], nextPageToken: '' },
-    ListMovements: { movements: [{ id: 'm1', type: 'MOVEMENT_TYPE_EXPENSE', accountId: 'a1', amount: '500', date: '2026-11-02', description: '', categoryId: 'c1', destinationId: '', classification: 'MICRO_EXPENSE_CLASSIFICATION_UNSPECIFIED', commitmentId: '', version: '1' }], nextPageToken: '' },
+    ListAccounts: { accounts: [{ id: 'a1', name: 'Caja', type: 'ACCOUNT_TYPE_CASH', icon: 'efectivo', color: '#112233', description: '', initialBalance: '9007199254740993', currency: 'CLP', openedOn: '2026-11-01', createdAt: stamp, status: 'RECORD_STATUS_ACTIVE', version: '2' }], total: 1 },
+    ListMovements: { movements: [{ id: 'm1', type: 'MOVEMENT_TYPE_EXPENSE', accountId: 'a1', amount: '500', date: '2026-11-02', description: '', categoryId: 'c1', destinationId: '', classification: 'MICRO_EXPENSE_CLASSIFICATION_UNSPECIFIED', commitmentId: '', version: '1' }], total: 1 },
     ListSavingsGoals: { goals: [{ id: 'g1', status: 'SAVINGS_GOAL_STATUS_IN_PROGRESS', monthlyPlan: '0', createdAt: stamp, version: '1' }] },
   })
   const records = await resolvers.Query.financialRecords(null, {}, context)
@@ -45,14 +45,25 @@ test('pages are followed until the last one', async () => {
   let page = 0
   const { context, resolvers } = setup()
   const transactions = { async call(method, request) {
-    if (method !== 'ListMovements') return {}
+    if (method !== 'ListMovements') return { total: 0 }
     page++
-    return { movements: [{ id: 'm' + page, type: 'MOVEMENT_TYPE_INCOME', version: '1' }], nextPageToken: request.page.pageToken ? '' : 'siguiente' }
+    return { movements: [{ id: 'm' + page, type: 'MOVEMENT_TYPE_INCOME', version: '1' }], total: 2, nextPageToken: request.page.pageToken ? '' : 'siguiente' }
   } }
   const users = { auth: { cookieName: 'billetera_session', secure: false }, call: async () => ({ userId: owner, expiresAt: stamp }) }
   const records = await createResolvers(users, undefined, transactions).Query.financialRecords(null, {}, context)
   assert.deepEqual(records.movements.map(item => item.id), ['m1', 'm2'])
   void resolvers
+})
+
+test('financialRecords rejects an oversized or incomplete history instead of returning partial balances', async () => {
+  for (const [response, code] of [
+    [{ total: 5001 }, 'FINANCIAL_RECORDS_LIMIT'],
+    [{ total: 2, movements: [{ id: 'one' }] }, 'FINANCIAL_RECORDS_INCOMPLETE'],
+    [{ total: 2, movements: [{ id: 'one' }, { id: 'one' }] }, 'FINANCIAL_RECORDS_INCOMPLETE'],
+  ]) {
+    const { context, resolvers } = setup({ ListMovements: response })
+    await assert.rejects(() => resolvers.Query.financialRecords(null, {}, context), error => error.extensions.code === code)
+  }
 })
 
 test('mutations translate inputs, require versions for edits and add idempotency keys to creations', async () => {
