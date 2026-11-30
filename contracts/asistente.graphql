@@ -1,0 +1,23 @@
+enum AssistantPreset { BALANCE SUMMARY }
+enum AssistantProvider { GEMINI }
+
+type AssistantConsent {
+  granted: Boolean!
+  version: String!
+  updatedAt: String
+}
+
+type AssistantAnswer {
+  answer: String!
+  provider: AssistantProvider!
+  simulated: Boolean!
+}
+
+extend type Query {
+  assistantConsent: AssistantConsent!
+}
+
+extend type Mutation {
+  setAssistantConsent(granted: Boolean!, expectedVersion: String!): AssistantConsent!
+  queryAssistant(preset: AssistantPreset!): AssistantAnswer!
+}

@@ -37,3 +37,24 @@ export function readTransactionsSettings(env: NodeJS.ProcessEnv) {
   if (values.some(value => !value)) throw new Error('Configura las tres variables GRPC_TRANSACCIONES_TLS_* o ninguna')
   return { ca: values[0], cert: values[1], key: values[2] }
 }
+
+export function readAssistantSettings(env: NodeJS.ProcessEnv) {
+  const base = env.ASSISTANT_BASE_URL?.trim()
+  if (!base) return null
+  const url = new URL(base)
+  if (url.protocol !== 'https:' || url.username || url.password || url.pathname !== '/' || url.search || url.hash) throw new Error('ASSISTANT_BASE_URL inválida')
+  const required = (name: string) => {
+    const value = env[name]?.trim()
+    if (!value) throw new Error(`Falta ${name}`)
+    return value
+  }
+  return {
+    url: new URL('/agent/query', url),
+    issuer: required('ASSISTANT_JWT_ISSUER'),
+    audience: required('ASSISTANT_JWT_AUDIENCE'),
+    ca: required('ASSISTANT_TLS_CA_FILE'),
+    cert: required('ASSISTANT_TLS_CERT_FILE'),
+    key: required('ASSISTANT_TLS_KEY_FILE'),
+    jwtKey: required('ASSISTANT_JWT_PRIVATE_KEY_FILE'),
+  }
+}

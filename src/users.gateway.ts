@@ -30,10 +30,10 @@ export class UsersGateway implements OnModuleDestroy {
     this.client = new api.billetera.usuarios.v1.UsersService(readBffSettings(process.env).grpc.usuarios,
       credentials.createSsl(readFileSync(this.auth.ca), readFileSync(this.auth.key), readFileSync(this.auth.cert)))
   }
-  call<T>(method: string, request: object, token?: string): Promise<T> {
+  call<T>(method: string, request: object, token?: string, deadline = Infinity): Promise<T> {
     const metadata = new Metadata()
     if (token) metadata.set('authorization', 'Bearer ' + token)
-    return new Promise((resolve, reject) => this.client[method](request, metadata, { deadline: Date.now() + 6000 }, (error: ServiceError | null, response: T) => error ? reject(graphError(error)) : resolve(response)))
+    return new Promise((resolve, reject) => this.client[method](request, metadata, { deadline: Math.min(deadline, Date.now() + 6000) }, (error: ServiceError | null, response: T) => error ? reject(graphError(error)) : resolve(response)))
   }
   onModuleDestroy() { this.client.close() }
 }
