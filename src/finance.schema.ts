@@ -38,6 +38,12 @@ export function integerText(value: unknown, { allowNegative = false, allowZero =
 const version = (value: unknown) => integerText(value, { allowZero: false })
 const optionalId = (value: unknown) => (typeof value === 'string' && value ? value : '')
 const key = (value: unknown) => (typeof value === 'string' && value ? value : randomUUID())
+function movementKey(value: unknown) {
+  if (typeof value !== 'string' || !/^[a-f\d]{8}-[a-f\d]{4}-[1-8][a-f\d]{3}-[89ab][a-f\d]{3}-[a-f\d]{12}$/i.test(value)) {
+    throw new GraphQLError('El alta de movimientos requiere una clave de idempotencia UUID estable.', { extensions: { code: 'BAD_USER_INPUT' } })
+  }
+  return value
+}
 const stamp = (value: Timestamp | null | undefined) => (value ? date(value) : null)
 const text = (value: string) => value || null
 
@@ -126,7 +132,7 @@ export function createFinanceResolvers(gateway: TransactionsGateway, owner: (ctx
         }
         return args.id
           ? run(ctx, 'UpdateMovement', { ...body, id: args.id, expectedVersion: version(args.expectedVersion) })
-          : run(ctx, 'CreateMovement', { ...body, idempotencyKey: key(args.idempotencyKey) })
+          : run(ctx, 'CreateMovement', { ...body, idempotencyKey: movementKey(args.idempotencyKey) })
       },
       removeMovement: async (_: unknown, args: { id: string; expectedVersion: string }, ctx: Context) =>
         run(ctx, 'DeleteMovement', { id: args.id, expectedVersion: version(args.expectedVersion) }),
